@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="{{ l.w }}" height="{{ l.h }}"
+     viewBox="0 0 {{ l.w }} {{ l.h }}">
+  <rect x="0" y="0" width="{{ l.w }}" height="{{ l.h }}" fill="{{ c.bg }}"/>
+  <g font-family="{{ font }}" fill="{{ c.fg }}">
+
+    {# ---------- Kopfzeile: Uhr links, aktuelles Wetter rechts ---------- #}
+    <text x="{{ l.m }}" y="{{ l.clock_y }}" font-size="{{ l.clock_size }}"
+          font-weight="bold" letter-spacing="-4">{{ view.clock }}</text>
+    <text x="{{ l.m + 4 }}" y="{{ l.date_y }}" font-size="{{ l.date_size }}"
+          fill="{{ c.muted }}">{{ view.weekday }}, {{ view.date }}</text>
+
+    {% if view.current %}
+      {{ icons.current|safe }}
+      <text x="{{ l.w - l.m }}" y="{{ l.temp_y }}" font-size="{{ l.temp_size }}"
+            font-weight="bold" text-anchor="end" letter-spacing="-3">{{ view.current.temperature }}°</text>
+      <text x="{{ l.w - l.m }}" y="{{ l.cond_y }}" font-size="{{ l.cond_size }}"
+            text-anchor="end">{{ view.current.label }}</text>
+      <text x="{{ l.w - l.m }}" y="{{ l.app_y }}" font-size="{{ l.app_size }}"
+            text-anchor="end" fill="{{ c.muted }}">gefühlt {{ view.current.apparent }}°</text>
+    {% else %}
+      <text x="{{ l.w - l.m }}" y="{{ l.temp_y }}" font-size="{{ l.cond_size }}"
+            text-anchor="end" fill="{{ c.warn }}">Keine Wetterdaten</text>
+      <text x="{{ l.w - l.m }}" y="{{ l.cond_y }}" font-size="{{ l.app_size }}"
+            text-anchor="end" fill="{{ c.muted }}">Open-Meteo nicht erreichbar</text>
+    {% endif %}
+
+    <line x1="{{ l.m }}" y1="{{ l.divider_y }}" x2="{{ l.w - l.m }}" y2="{{ l.divider_y }}"
+          stroke="{{ c.divider }}" stroke-width="2"/>
+
+    {# ---------- Kennzahlen ---------- #}
+    {% for chip in chips %}
+      <rect x="{{ chip.x }}" y="{{ l.chip_y }}" width="{{ l.chip_w }}" height="{{ l.chip_h }}"
+            rx="16" fill="{{ c.card }}" stroke="{{ c.card_stroke }}" stroke-width="1"/>
+      <text x="{{ chip.x + 24 }}" y="{{ l.chip_label_y }}" font-size="{{ l.chip_label_size }}"
+            fill="{{ c.muted }}" letter-spacing="1">{{ chip.label }}</text>
+      <text x="{{ chip.x + 24 }}" y="{{ l.chip_value_y }}" font-size="{{ l.chip_value_size }}"
+            font-weight="bold" fill="{{ chip.color }}">{{ chip.value }}</text>
+    {% endfor %}
+
+    {# ---------- Stundenvorhersage ---------- #}
+    {% if hourly %}
+      <text x="{{ l.m }}" y="{{ l.hour_label_y }}" font-size="{{ l.section_size }}"
+            fill="{{ c.muted }}" letter-spacing="2.5">NÄCHSTE STUNDEN</text>
+      {% for slot in hourly %}
+        <rect x="{{ slot.x }}" y="{{ l.hour_y }}" width="{{ l.hour_w }}" height="{{ l.hour_h }}"
+              rx="16" fill="{{ c.card }}" stroke="{{ c.card_stroke }}" stroke-width="1"/>
+        <text x="{{ slot.cx }}" y="{{ l.hour_time_y }}" font-size="{{ l.hour_time_size }}"
+              text-anchor="middle" fill="{{ c.muted }}">{{ slot.hour }}</text>
+        {{ slot.icon|safe }}
+        <text x="{{ slot.cx }}" y="{{ l.hour_temp_y }}" font-size="{{ l.hour_temp_size }}"
+              text-anchor="middle" font-weight="bold">{{ slot.temperature }}°</text>
+        <text x="{{ slot.cx }}" y="{{ l.hour_precip_y }}" font-size="{{ l.hour_precip_size }}"
+              text-anchor="middle" fill="{{ slot.precip_color }}">{{ slot.precipitation }}%</text>
+      {% endfor %}
+    {% endif %}
+
+    {# ---------- Tagesvorhersage ---------- #}
+    {% if daily %}
+      <text x="{{ l.m }}" y="{{ l.day_label_y }}" font-size="{{ l.section_size }}"
+            fill="{{ c.muted }}" letter-spacing="2.5">NÄCHSTE TAGE</text>
+      {% for day in daily %}
+        <rect x="{{ day.x }}" y="{{ l.day_y }}" width="{{ l.day_w }}" height="{{ l.day_h }}"
+              rx="16" fill="{{ c.card }}" stroke="{{ c.card_stroke }}" stroke-width="1"/>
+        <text x="{{ day.x + 22 }}" y="{{ l.day_name_y }}" font-size="{{ l.day_name_size }}"
+              font-weight="bold">{{ day.weekday }}</text>
+        <text x="{{ day.x + 22 }}" y="{{ l.day_date_y }}" font-size="{{ l.day_date_size }}"
+              fill="{{ c.muted }}">{{ day.date }}</text>
+        {{ day.icon|safe }}
+        <text x="{{ day.x + l.day_w - 22 }}" y="{{ l.day_high_y }}" font-size="{{ l.day_high_size }}"
+              text-anchor="end" font-weight="bold">{{ day.high }}°</text>
+        <text x="{{ day.x + l.day_w - 22 }}" y="{{ l.day_low_y }}" font-size="{{ l.day_low_size }}"
+              text-anchor="end" fill="{{ c.muted }}">{{ day.low }}°</text>
+      {% endfor %}
+    {% endif %}
+
+    {# ---------- Fusszeile ---------- #}
+    <text x="{{ l.m }}" y="{{ l.footer_y }}" font-size="{{ l.footer_size }}" fill="{{ c.muted }}">{{ footer }}</text>
+    {% if view.stale and view.available %}
+      <text x="{{ l.w - l.m }}" y="{{ l.footer_y }}" font-size="{{ l.footer_size }}"
+            text-anchor="end" fill="{{ c.warn }}">veraltet</text>
+    {% endif %}
+  </g>
+</svg>

@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Wetterstation</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="format-detection" content="telephone=no">
+<style>
+html, body {
+  margin: 0; padding: 0; height: 100%; background: #000; overflow: hidden;
+  -webkit-user-select: none; -webkit-touch-callout: none;
+}
+#display {
+  position: absolute; left: 0; top: 50%; width: 100%; height: auto; display: block;
+  -webkit-transform: translateY(-50%); transform: translateY(-50%);
+}
+#offline {
+  position: absolute; right: 12px; top: 12px; width: 14px; height: 14px;
+  border-radius: 7px; background: #E5484D; display: none;
+}
+</style>
+</head>
+<body>
+<img id="display" src="{{ png_url }}{{ sep }}t=0" alt="Wetter">
+<div id="offline"></div>
+<script>
+/* Bewusst ES5: das Safari auf alten iPads kennt kein let/const und keine Arrow Functions. */
+(function () {
+  var img = document.getElementById('display');
+  var offline = document.getElementById('offline');
+  var base = '{{ png_url|safe }}{{ sep|safe }}t=';  /* |safe: in JS darf kein &amp; stehen */
+  var failures = 0;
+  var busy = false;
+
+  function load() {
+    if (busy) { return; }
+    busy = true;
+    var next = new Image();
+    next.onload = function () {
+      img.src = next.src;
+      failures = 0;
+      offline.style.display = 'none';
+      busy = false;
+    };
+    next.onerror = function () {
+      failures = failures + 1;
+      if (failures > 2) { offline.style.display = 'block'; }
+      busy = false;
+    };
+    next.src = base + (new Date()).getTime();
+  }
+
+  /* Auf den Minutenwechsel synchronisieren - dann stimmt die Uhr auf dem Bild. */
+  function scheduleOnMinute() {
+    var now = new Date();
+    var wait = (60 - now.getSeconds()) * 1000 - now.getMilliseconds() + 1500;
+    if (wait < 2000) { wait = wait + 60000; }
+    setTimeout(function () {
+      load();
+      scheduleOnMinute();
+    }, wait);
+  }
+
+  /* Wachhund: faengt haengende Timer nach Standby/Netzwerkverlust ab. */
+  setInterval(load, {{ refresh_seconds }} * 1000);
+  scheduleOnMinute();
+})();
+</script>
+</body>
+</html>
