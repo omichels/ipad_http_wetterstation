@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 
 from flask import Flask, Response, abort, render_template, request
 
-from . import config, render, weather
+from . import config, news, render, weather
 
 logging.basicConfig(
     level=logging.INFO,
@@ -38,6 +38,13 @@ def _theme_override() -> str | None:
     return value if value in ("dark", "light", "auto") else None
 
 
+def build_view() -> dict:
+    """Wetter plus - falls es etwas zu berichten gibt - eine Schlagzeile."""
+    view = weather.service.snapshot()
+    view["news"] = news.service.headline()
+    return view
+
+
 def _png(theme_override: str | None) -> bytes:
     """Rendert hoechstens einmal pro Minute und Theme neu."""
     now = dt.datetime.now(ZoneInfo(config.TIMEZONE))
@@ -46,7 +53,7 @@ def _png(theme_override: str | None) -> bytes:
         cached = _cache.get("png")
         if cached and cached[0] == key:
             return cached[1]
-        view = weather.service.snapshot()
+        view = build_view()
         theme = render.resolve_theme(view, theme_override)
         data = render.build_png(view, theme)
         _cache["png"] = (key, data)
@@ -84,7 +91,7 @@ def display_png() -> Response:
 def display_svg() -> Response:
     """Zum Feintunen des Layouts - rendert dieselbe Szene als SVG."""
     _check_token()
-    view = weather.service.snapshot()
+    view = build_view()
     theme = render.resolve_theme(view, _theme_override())
     response = Response(render.build_svg(view, theme), mimetype="image/svg+xml")
     response.headers["Cache-Control"] = "no-store"
@@ -104,6 +111,14 @@ def main() -> None:
         config.HOST, config.PORT, config.LOCATION_NAME, config.LATITUDE,
         config.LONGITUDE, config.OUTPUT_WIDTH, config.OUTPUT_HEIGHT, config.THEME,
     )
+    if config.NEWS_ENABLED:
+        log.info(
+            "Schlagzeilen: Eilmeldungen%s, hoechstens %d Minuten alt",
+            f" und Stichwoerter {', '.join(config.NEWS_KEYWORDS)}" if config.NEWS_KEYWORDS else "",
+            config.NEWS_MAX_AGE,
+        )
+    else:
+        log.info("Schlagzeilen: abgeschaltet")
     serve(app, host=config.HOST, port=config.PORT, threads=4, ident="wetterstation")
 
 

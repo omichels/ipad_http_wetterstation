@@ -46,6 +46,17 @@ def fit_size(texts, max_width: float, size: int, bold: bool = False,
     return size
 
 
+def ellipsize(text: str, max_width: float, size: float, bold: bool = False,
+              spacing: float = 0.0) -> str:
+    """Kuerzt mit Auslassungszeichen, bis der Text in max_width passt."""
+    if text_width(text, size, bold, spacing) <= max_width:
+        return text
+    cut = text
+    while cut and text_width(cut + "…", size, bold, spacing) > max_width:
+        cut = cut[:-1]
+    return cut.rstrip(" ,;:-") + "…" if cut else ""
+
+
 def resolve_theme(view: dict, override: str | None = None) -> str:
     """auto -> hell am Tag, dunkel nach Sonnenuntergang."""
     choice = (override or config.THEME or "auto").lower()
@@ -98,16 +109,21 @@ def _layout() -> dict:
         "hour_icon_y": fy(494), "hour_icon_size": fs(54),
         "hour_temp_y": fy(572), "hour_temp_size": fs(29),
         "hour_precip_y": fy(596), "hour_precip_size": fs(18),
-        # Tage
-        "day_label_y": fy(634), "day_y": fy(650), "day_h": fy(88),
+        # Tage - flacher als die Stundenkacheln, damit darunter die
+        # Nachrichtenzeile Platz hat.
+        "day_label_y": fy(626), "day_y": fy(640), "day_h": fy(72),
         "day_w": day_w, "day_gap": day_gap,
-        "day_name_y": fy(684), "day_name_size": fs(26),
-        "day_date_y": fy(712), "day_date_size": fs(18),
-        "day_icon_x": fx(100), "day_icon_y": fy(672), "day_icon_size": fs(44),
-        "day_high_y": fy(690), "day_high_size": fs(27),
-        "day_low_y": fy(720), "day_low_size": fs(22),
+        "day_name_y": fy(670), "day_name_size": fs(26),
+        "day_date_y": fy(694), "day_date_size": fs(18),
+        "day_icon_x": fx(100), "day_icon_y": fy(656), "day_icon_size": fs(40),
+        "day_high_y": fy(674), "day_high_size": fs(27),
+        "day_low_y": fy(700), "day_low_size": fs(22),
+        # Nachrichtenzeile - der Platz ist fest reserviert, damit nichts
+        # springt, wenn eine Meldung kommt oder wieder verschwindet.
+        "news_y": fy(735), "news_size": fs(22), "news_dot_r": fs(6),
+        "news_gap": fx(11), "news_time_size": fs(17),
         # Fusszeile
-        "footer_y": fy(757), "footer_size": fs(17),
+        "footer_y": fy(759), "footer_size": fs(17),
     }
 
 
@@ -137,6 +153,47 @@ def _chips(view: dict, colors: dict) -> list[dict]:
         {"label": (sun.get("label") or "SONNE").upper(), "value": sun.get("time", "–"),
          "color": colors["fg"]},
     ]
+
+
+def _news_line(view: dict, colors: dict, layout: dict) -> dict | None:
+    """Setzt Punkt, Kicker und Schlagzeile in eine Zeile - oder gar nichts.
+
+    Die drei Teile haben unterschiedliche Farben und muessen deshalb als
+    getrennte <text>-Elemente gesetzt werden. Die x-Positionen dafuer kommen
+    aus derselben Cairo-Messung wie alle anderen Textbreiten.
+    """
+    item = view.get("news")
+    if not item:
+        return None
+
+    size = layout["news_size"]
+    gap = layout["news_gap"]
+    radius = layout["news_dot_r"]
+
+    dot_x = layout["m"] + radius
+    label_x = dot_x + radius + gap
+    # Bei Stichworttreffern ist der Kicker die Dachzeile der Meldung, also
+    # freier Text. Er bekommt hoechstens ein Drittel der Breite, damit fuer
+    # die eigentliche Schlagzeile immer genug uebrig bleibt.
+    label = ellipsize(item["label"], layout["content"] / 3, size, bold=True, spacing=1)
+    title_x = label_x + text_width(label, size, bold=True, spacing=1) + gap
+
+    # Rechts steht die Uhrzeit der Meldung - bei einer Eilmeldung ist es ein
+    # Unterschied, ob sie zehn Minuten oder zwei Stunden alt ist.
+    time_w = text_width(item["time"], layout["news_time_size"])
+    title_w = layout["w"] - layout["m"] - time_w - gap * 2 - title_x
+
+    return {
+        "color": colors["warn"] if item["kind"] == "breaking" else colors["blue"],
+        "size": size,
+        "dot_x": dot_x,
+        "dot_cy": layout["news_y"] - round(size * 0.3),
+        "label": label,
+        "label_x": label_x,
+        "title": ellipsize(item["title"], title_w, size),
+        "title_x": title_x,
+        "time": item["time"],
+    }
 
 
 def build_svg(view: dict, theme: str) -> str:
@@ -210,6 +267,7 @@ def build_svg(view: dict, theme: str) -> str:
     footer_size = fit_size([footer], layout["content"] - 120, layout["footer_size"])
 
     return template.render(
+        news=_news_line(view, colors, layout),
         footer=footer, footer_size=footer_size, cond_size=cond_size,
         chip_label_size=chip_label_size, chip_value_size=chip_value_size,
         view=view, l=layout, c=colors, chips=chips, hourly=hourly, daily=daily,

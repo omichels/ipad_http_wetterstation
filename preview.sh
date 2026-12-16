@@ -8,9 +8,9 @@ docker compose run --rm --no-deps -T \
   --volume "$PWD/out:/out" \
   --entrypoint python \
   wetterstation - <<'PY'
-from app import render, weather
+from app import main, render
 
-view = weather.service.snapshot()
+view = main.build_view()
 for theme in ("light", "dark"):
     path = f"/out/display-{theme}.png"
     with open(path, "wb") as handle:
