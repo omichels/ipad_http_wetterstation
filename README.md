@@ -72,6 +72,50 @@ ca. 230 MB/Tag bzw. 7 GB/Monat ausgehend. Bei Anbietern mit Egress-Abrechnung
 lohnt es sich, `DISPLAY_SCALE=1` zu setzen (ca. 50 KB) oder den Minutentakt
 in `app/templates/index.html` auf z. B. 5 Minuten zu strecken.
 
+## Deployment auf Azure App Service
+
+`deploy/azure-deploy.sh` legt alles an und ist idempotent – ein erneuter Lauf
+erkennt vorhandene Ressourcen und konfiguriert nur noch nach.
+
+```bash
+az login
+./deploy/azure-deploy.sh all      # Image bauen + pushen, dann deployen
+./deploy/azure-deploy.sh deploy   # nur die Azure-Seite (Standard)
+./deploy/azure-deploy.sh verify   # nur pruefen
+```
+
+Abweichende Werte per Umgebungsvariable, z. B.
+`APP=wetter-koeln LOCATION_NAME=Köln LATITUDE=50.9375 LONGITUDE=6.9603 ./deploy/azure-deploy.sh`.
+
+Abräumen: `./deploy/azure-destroy.sh` (fragt nach und verlangt den RG-Namen
+zur Bestätigung).
+
+### Drei Fallstricke, die das Skript abdeckt
+
+* **`--https-only false`** ist der Kern der Übung. App Service erzwingt sonst
+  HTTPS, und genau daran scheitert das iPad mit seinen abgelaufenen
+  Wurzelzertifikaten – die Anzeige bliebe schwarz.
+* **`WEBSITES_PORT=8080`** muss gesetzt sein. Ohne das leitet App Service auf
+  Port 80, wo nichts lauscht.
+* **Der Image-Tag muss exakt dem entsprechen, worauf die Web App zeigt.** Ein
+  Tag-Versehen quittiert App Service mit 503 und `manifest unknown` im Log –
+  nicht mit einer verständlichen Fehlermeldung. Und das Image muss
+  `linux/amd64` sein; auf Apple Silicon also zwingend mit `--platform` bauen.
+
+### Kosten und Zugriff
+
+Der B1-Linux-Plan kostet rund 13 €/Monat und läuft durch. `azure-destroy.sh`
+ist der Weg, das wieder loszuwerden.
+
+Die Web App ist öffentlich und unverschlüsselt erreichbar. Wer die URL kennt,
+sieht die Anzeige; wer im Netzpfad sitzt, kann das Bild manipulieren. Für eine
+Wetteranzeige ohne Geheimnisse vertretbar – sauberer sind Access Restrictions
+auf die eigene IP:
+
+```bash
+az webapp config access-restriction add -g rg-ipad-wetterstation   -n ipad-wetterstation-essen --rule-name zuhause --action Allow   --ip-address <deine-ip>/32 --priority 100
+```
+
 ## iPad einrichten
 
 1. **Einstellungen → Allgemein → Automatische Sperre → Nie**, Ladekabel dran lassen.
@@ -151,6 +195,9 @@ Familiennamen setzen, Image neu bauen.
 ## Aufbau
 
 ```
+deploy/
+  azure-deploy.sh         Azure-Deployment, idempotent
+  azure-destroy.sh        Resource Group wieder abraeumen
 app/
   main.py                 Flask-Routen, Minuten-Cache, Token-Prüfung
   config.py               alle Umgebungsvariablen und die beiden Farbpaletten
