@@ -42,6 +42,15 @@ curl -I http://localhost:8080/display.png
 Im Browser `http://localhost:8080/` öffnen – das ist exakt die Seite, die das
 iPad sieht.
 
+### Podman statt Docker
+
+Funktioniert unverändert (`podman build`, `podman run`, `podman compose`). Zwei
+Eigenheiten: Podman ignoriert die `HEALTHCHECK`-Anweisung im OCI-Format – mit
+`--format docker` beim Build bleibt sie erhalten. Und auf einem Apple-Silicon-Mac
+entsteht standardmäßig ein arm64-Image; für eine x86_64-Instanz entweder
+`--platform linux/amd64` setzen oder, einfacher und schneller, direkt auf der
+Instanz bauen.
+
 ## Auf der Cloud-Instanz
 
 ```bash

@@ -13,7 +13,7 @@
       {{ icons.current|safe }}
       <text x="{{ l.w - l.m }}" y="{{ l.temp_y }}" font-size="{{ l.temp_size }}"
             font-weight="bold" text-anchor="end" letter-spacing="-3">{{ view.current.temperature }}°</text>
-      <text x="{{ l.w - l.m }}" y="{{ l.cond_y }}" font-size="{{ l.cond_size }}"
+      <text x="{{ l.w - l.m }}" y="{{ l.cond_y }}" font-size="{{ cond_size }}"
             text-anchor="end">{{ view.current.label }}</text>
       <text x="{{ l.w - l.m }}" y="{{ l.app_y }}" font-size="{{ l.app_size }}"
             text-anchor="end" fill="{{ c.muted }}">gefühlt {{ view.current.apparent }}°</text>
@@ -31,9 +31,9 @@
     {% for chip in chips %}
       <rect x="{{ chip.x }}" y="{{ l.chip_y }}" width="{{ l.chip_w }}" height="{{ l.chip_h }}"
             rx="16" fill="{{ c.card }}" stroke="{{ c.card_stroke }}" stroke-width="1"/>
-      <text x="{{ chip.x + 24 }}" y="{{ l.chip_label_y }}" font-size="{{ l.chip_label_size }}"
+      <text x="{{ chip.x + 24 }}" y="{{ l.chip_label_y }}" font-size="{{ chip_label_size }}"
             fill="{{ c.muted }}" letter-spacing="1">{{ chip.label }}</text>
-      <text x="{{ chip.x + 24 }}" y="{{ l.chip_value_y }}" font-size="{{ l.chip_value_size }}"
+      <text x="{{ chip.x + 24 }}" y="{{ l.chip_value_y }}" font-size="{{ chip_value_size }}"
             font-weight="bold" fill="{{ chip.color }}">{{ chip.value }}</text>
     {% endfor %}
 
@@ -74,7 +74,7 @@
     {% endif %}
 
     {# ---------- Fusszeile ---------- #}
-    <text x="{{ l.m }}" y="{{ l.footer_y }}" font-size="{{ l.footer_size }}" fill="{{ c.muted }}">{{ footer }}</text>
+    <text x="{{ l.m }}" y="{{ l.footer_y }}" font-size="{{ footer_size }}" fill="{{ c.muted }}">{{ footer }}</text>
     {% if view.stale and view.available %}
       <text x="{{ l.w - l.m }}" y="{{ l.footer_y }}" font-size="{{ l.footer_size }}"
             text-anchor="end" fill="{{ c.warn }}">veraltet</text>

@@ -67,7 +67,7 @@ def index() -> Response:
         sep=separator,
         refresh_seconds=max(30, config.REFRESH_SECONDS),
     )
-    response = Response(body, mimetype="text/html; charset=utf-8")
+    response = Response(body, mimetype="text/html")  # Flask haengt charset selbst an
     response.headers["Cache-Control"] = "no-store"
     return response
 

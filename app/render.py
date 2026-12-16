@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import datetime as dt
+import threading
 from zoneinfo import ZoneInfo
 
+import cairocffi
 import cairosvg
 from jinja2 import Environment, PackageLoader, select_autoescape
 
@@ -13,6 +15,35 @@ _env = Environment(
     loader=PackageLoader("app", "templates"),
     autoescape=select_autoescape(default=True, default_for_string=True),
 )
+
+# Textbreiten mit derselben Cairo-Engine messen, die spaeter auch rastert.
+# Ohne das muss man Schriftbreiten raten - und raet daneben, sobald die
+# Schrift wechselt (macOS-Fallback vs. Liberation Sans im Container).
+_font_lock = threading.Lock()
+_measure_context = cairocffi.Context(cairocffi.ImageSurface(cairocffi.FORMAT_A8, 1, 1))
+_primary_family = config.FONT_FAMILY.split(",")[0].strip()
+
+
+def text_width(text: str, size: float, bold: bool = False, spacing: float = 0.0) -> float:
+    with _font_lock:
+        _measure_context.select_font_face(
+            _primary_family,
+            cairocffi.FONT_SLANT_NORMAL,
+            cairocffi.FONT_WEIGHT_BOLD if bold else cairocffi.FONT_WEIGHT_NORMAL,
+        )
+        _measure_context.set_font_size(size)
+        advance = _measure_context.text_extents(text)[4]
+    return advance + spacing * max(len(text) - 1, 0)
+
+
+def fit_size(texts, max_width: float, size: int, bold: bool = False,
+             spacing: float = 0.0, minimum: int = 10) -> int:
+    """Groesste Schriftgroesse <= size, bei der jeder Text in max_width passt."""
+    while size > minimum:
+        if all(text_width(text, size, bold, spacing) <= max_width for text in texts):
+            break
+        size -= 1
+    return size
 
 
 def resolve_theme(view: dict, override: str | None = None) -> str:
@@ -157,14 +188,30 @@ def build_svg(view: dict, theme: str) -> str:
             layout["cur_icon_size"], colors, colors["bg"],
         )
 
+    # Beschriftungen einmessen und notfalls gemeinsam verkleinern, damit die
+    # Kachelzeile einheitlich bleibt und nichts ueber den Rand laeuft.
+    chip_inner = layout["chip_w"] - 2 * round(layout["chip_w"] * 0.11)
+    chip_label_size = fit_size([chip["label"] for chip in chips], chip_inner,
+                               layout["chip_label_size"], spacing=1)
+    chip_value_size = fit_size([chip["value"] for chip in chips], chip_inner,
+                               layout["chip_value_size"], bold=True)
+
+    cond_size = layout["cond_size"]
+    if view.get("current"):
+        cond_width = layout["w"] - layout["m"] - layout["cur_icon_x"] - layout["cur_icon_size"] - 16
+        cond_size = fit_size([view["current"]["label"]], cond_width, cond_size)
+
     if view.get("available"):
         footer = f"{view['location']} · Stand {view['updated']} Uhr · Daten: Open-Meteo"
     else:
         footer = f"{view['location']} · noch keine Wetterdaten · Daten: Open-Meteo"
 
     template = _env.get_template("display.svg.j2")
+    footer_size = fit_size([footer], layout["content"] - 120, layout["footer_size"])
+
     return template.render(
-        footer=footer,
+        footer=footer, footer_size=footer_size, cond_size=cond_size,
+        chip_label_size=chip_label_size, chip_value_size=chip_value_size,
         view=view, l=layout, c=colors, chips=chips, hourly=hourly, daily=daily,
         icons={"current": current_icon}, font=config.FONT_FAMILY,
     )
