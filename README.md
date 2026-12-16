@@ -107,6 +107,28 @@ zur Bestätigung).
   Tag-Versehen quittiert App Service mit 503 und `manifest unknown` im Log –
   nicht mit einer verständlichen Fehlermeldung. Und das Image muss
   `linux/amd64` sein; auf Apple Silicon also zwingend mit `--platform` bauen.
+* **Ein beweglicher Tag reicht nicht.** Zeigt die Web App auf `:amd64` und
+  der Tag bekommt neuen Inhalt, zieht App Service beim Neustart trotzdem das
+  bereits zwischengespeicherte Image – die neue Version kommt nie an, und
+  nichts meldet einen Fehler. Das Skript setzt deshalb den **Digest**
+  (`repo@sha256:…`), der unveränderlich ist.
+
+### Die Digest-Prüfung
+
+`healthz` beweist nur, dass *irgendein* Container antwortet – nicht, dass es
+der frisch gebaute ist. Ein fehlgeschlagener Push fiel damit nicht auf: der
+Tag blieb gültig, App Service lieferte weiter die Vorversion, und `verify`
+meldete Erfolg. Deshalb vergleicht das Skript jetzt an zwei Stellen Digests:
+
+* `image` prüft nach dem Push, ob in der Registry wirklich das gerade gebaute
+  Image liegt. Der lokale `RepoDigest` taugt dafür nicht – den gibt es auch
+  nach einem misslungenen Push noch, er stammt dann vom letzten erfolgreichen.
+* `verify` prüft **vor** allen HTTP-Tests, ob die Web App auf den aktuellen
+  Registry-Digest zeigt, und bricht sonst ab.
+
+Aufgelöst wird über `skopeo`, falls vorhanden, sonst über die Registry-API
+von Docker Hub – ohne Zusatzwerkzeug. Für andere Registries `skopeo`
+installieren; sonst fällt das Skript mit einer Warnung auf den Tag zurück.
 
 ### Kosten und Zugriff
 

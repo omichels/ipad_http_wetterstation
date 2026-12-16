@@ -32,15 +32,72 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 export PYTHONWARNINGS=ignore   # daempft Syntaxwarnungen der Azure CLI
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
+warn() { printf '\033[33m%s\033[0m\n' "$*" >&2; }
+
+# Digest, den der Tag GERADE IN DER REGISTRY hat. Bewusst nicht aus dem
+# lokalen Cache: "$ENGINE image inspect" liefert auch dann noch einen
+# RepoDigest, wenn der Push danebengegangen ist - und genau dieser Fall soll
+# hier auffallen.
+registry_digest() {
+    local image=$1 digest=""
+    if command -v skopeo >/dev/null 2>&1; then
+        digest=$(skopeo inspect --format '{{.Digest}}' "docker://$image" 2>/dev/null || true)
+    fi
+    [[ -n "$digest" ]] || digest=$(hub_digest "$image")
+    printf '%s' "$digest"
+}
+
+# Fallback ohne Zusatzwerkzeug - deckt Docker Hub ab, also den Standardfall
+# dieses Projekts. Fuer andere Registries skopeo installieren.
+hub_digest() {
+    local image=$1 repo tag token
+    case "$image" in
+        docker.io/*)  repo=${image#docker.io/} ;;
+        *.*/*)        printf ''; return ;;   # fremde Registry
+        *)            repo=$image ;;
+    esac
+    tag=${repo##*:}
+    repo=${repo%:*}
+    [[ "$repo" == */* ]] || repo="library/$repo"
+
+    token=$(curl -fsS --max-time 20 \
+        "https://auth.docker.io/token?service=registry.docker.io&scope=repository:$repo:pull" \
+        2>/dev/null | sed -n 's/.*"token":"\([^"]*\)".*/\1/p' || true)
+    [[ -n "$token" ]] || { printf ''; return; }
+
+    curl -fsSI --max-time 20 -H "Authorization: Bearer $token" \
+        -H "Accept: application/vnd.oci.image.index.v1+json" \
+        -H "Accept: application/vnd.oci.image.manifest.v1+json" \
+        -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" \
+        -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+        "https://registry-1.docker.io/v2/$repo/manifests/$tag" 2>/dev/null \
+        | tr -d '\r' | sed -n 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: *//p' || true
+}
+
+# Worauf die Web App zeigen soll. Ein Digest ist unveraenderlich - damit
+# zieht App Service zwingend genau dieses Image und nicht das, was es sich
+# unter dem Tag gemerkt hat.
+image_ref() {
+    local digest
+    digest=$(registry_digest "$IMAGE")
+    if [[ -n "$digest" ]]; then
+        printf '%s@%s' "${IMAGE%:*}" "$digest"
+    else
+        warn "Digest nicht aufloesbar - fahre mit dem Tag $IMAGE fort."
+        printf '%s' "$IMAGE"
+    fi
+}
 
 usage() {
     cat <<USAGE
 Aufruf: $(basename "$0") [schritt ...]
 
-  image     Image lokal fuer amd64 bauen und in die Registry pushen
+  image     Image lokal fuer amd64 bauen, pushen und den Push gegenpruefen
   infra     Resource Group, App Service Plan und Web App anlegen
+            (die Web App zeigt auf den Digest, nicht auf den Tag)
   config    App Settings, HTTPS-Zwang und Always On setzen
-  verify    Ueber reines HTTP pruefen, ob die Anzeige ausgeliefert wird
+  verify    Digest abgleichen, dann ueber reines HTTP pruefen, ob die
+            Anzeige ausgeliefert wird
   deploy    infra + config + verify (Standard)
   all       image + deploy
 
@@ -58,6 +115,25 @@ step_image() {
     # Der Tag muss exakt dem entsprechen, worauf die Web App zeigt - sonst
     # quittiert App Service den Start mit 503 und "manifest unknown".
     "$ENGINE" push "$IMAGE"
+
+    # Ohne diese Gegenprobe faellt ein misslungener Push nicht auf: der Tag
+    # bleibt gueltig, App Service startet weiter die Vorversion, und verify
+    # meldet trotzdem Erfolg.
+    say "Push gegenpruefen"
+    local pushed remote
+    pushed=$("$ENGINE" image inspect "$IMAGE" --format '{{.Digest}}' 2>/dev/null || true)
+    remote=$(registry_digest "$IMAGE")
+    echo "gebaut    : ${pushed:-unbekannt}"
+    echo "Registry  : ${remote:-nicht aufloesbar}"
+    if [[ -z "$remote" ]]; then
+        warn "Digest nicht aufloesbar - Push ungeprueft."
+    elif [[ "$pushed" != "$remote" ]]; then
+        echo "Der Push ist nicht angekommen: in der Registry liegt ein anderes Image." >&2
+        echo "Anmeldung pruefen ($ENGINE login) und erneut pushen." >&2
+        return 1
+    else
+        echo "stimmt ueberein"
+    fi
 }
 
 step_infra() {
@@ -76,14 +152,20 @@ step_infra() {
             --is-linux --sku "$SKU" --location "$LOCATION" -o none
     fi
 
+    # Per Digest statt per Tag: ein Neustart auf unveraendertem Tag laesst
+    # App Service beim bereits gezogenen Image - die neue Version kaeme nie an.
+    local ref
+    ref=$(image_ref)
+
     say "Web App $APP"
+    echo "Image: $ref"
     if az webapp show -g "$RG" -n "$APP" -o none 2>/dev/null; then
         echo "existiert bereits - setze nur das Image"
         az webapp config set -g "$RG" -n "$APP" \
-            --linux-fx-version "DOCKER|$IMAGE" -o none
+            --linux-fx-version "DOCKER|$ref" -o none
     else
         az webapp create -g "$RG" -p "$PLAN" -n "$APP" \
-            --container-image-name "$IMAGE" -o none
+            --container-image-name "$ref" -o none
     fi
 }
 
@@ -116,6 +198,26 @@ step_config() {
 
 step_verify() {
     local url="http://$(az webapp show -g "$RG" -n "$APP" --query defaultHostName -o tsv)"
+
+    # Zuerst die Identitaet: healthz beweist nur, dass IRGENDEIN Container
+    # antwortet - nicht, dass es der frisch gebaute ist.
+    say "Laeuft das erwartete Image?"
+    local configured remote
+    configured=$(az webapp config show -g "$RG" -n "$APP" --query linuxFxVersion -o tsv)
+    configured=${configured#DOCKER|}
+    remote=$(registry_digest "$IMAGE")
+    echo "konfiguriert: $configured"
+    echo "Registry    : ${remote:-nicht aufloesbar}"
+    if [[ -z "$remote" ]]; then
+        warn "Digest nicht aufloesbar - Abgleich uebersprungen."
+    elif [[ "$configured" == *"@$remote" ]]; then
+        echo "stimmt ueberein"
+    else
+        echo "Die Web App zeigt nicht auf den aktuellen Registry-Stand." >&2
+        echo "Meist fehlt der Push, oder sie haengt noch am beweglichen Tag." >&2
+        echo "Abhilfe: $(basename "$0") image infra config verify" >&2
+        return 1
+    fi
 
     say "Warte auf den Container unter $url"
     # Der erste Pull eines ~190-MB-Images dauert gut eine Minute.
