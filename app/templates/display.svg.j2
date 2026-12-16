@@ -73,6 +73,19 @@
       {% endfor %}
     {% endif %}
 
+    {# ---------- Nachrichtenzeile ---------- #}
+    {# Der Platz ist immer reserviert; gezeichnet wird nur, wenn wirklich #}
+    {# etwas anliegt - sonst bleibt die Zeile leer.                       #}
+    {% if news %}
+      <circle cx="{{ news.dot_x }}" cy="{{ news.dot_cy }}" r="{{ l.news_dot_r }}"
+              fill="{{ news.color }}"/>
+      <text x="{{ news.label_x }}" y="{{ l.news_y }}" font-size="{{ news.size }}"
+            font-weight="bold" fill="{{ news.color }}" letter-spacing="1">{{ news.label }}</text>
+      <text x="{{ news.title_x }}" y="{{ l.news_y }}" font-size="{{ news.size }}">{{ news.title }}</text>
+      <text x="{{ l.w - l.m }}" y="{{ l.news_y }}" font-size="{{ l.news_time_size }}"
+            text-anchor="end" fill="{{ c.muted }}">{{ news.time }}</text>
+    {% endif %}
+
     {# ---------- Fusszeile ---------- #}
     <text x="{{ l.m }}" y="{{ l.footer_y }}" font-size="{{ footer_size }}" fill="{{ c.muted }}">{{ footer }}</text>
     {% if view.stale and view.available %}

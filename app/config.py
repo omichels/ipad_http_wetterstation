@@ -21,6 +21,14 @@ def _int(name: str, default: int) -> int:
         return default
 
 
+def _bool(name: str, default: bool) -> bool:
+    return _str(name, "1" if default else "0").lower() in ("1", "true", "yes", "ja", "on")
+
+
+def _list(name: str, default: str = "") -> list[str]:
+    return [part.strip() for part in _str(name, default).split(",") if part.strip()]
+
+
 # --- Ort ---------------------------------------------------------------
 LATITUDE = _float("LATITUDE", 51.4556)
 LONGITUDE = _float("LONGITUDE", 7.0116)
@@ -43,6 +51,14 @@ HTTP_TIMEOUT = _int("HTTP_TIMEOUT", 10)       # Sekunden fuer den API-Call
 REFRESH_SECONDS = _int("REFRESH_SECONDS", 120)  # Watchdog-Reload im Browser
 HOURLY_SLOTS = _int("HOURLY_SLOTS", 8)
 DAILY_SLOTS = _int("DAILY_SLOTS", 4)
+
+# --- Nachrichten -------------------------------------------------------
+# Die Nachrichtenzeile bleibt leer, solange nichts Relevantes anliegt:
+# gezeigt werden nur Eilmeldungen und Treffer aus NEWS_KEYWORDS.
+NEWS_ENABLED = _bool("NEWS_ENABLED", True)
+NEWS_TTL = _int("NEWS_TTL", 300)      # Sekunden zwischen Tagesschau-Abfragen
+NEWS_MAX_AGE = _int("NEWS_MAX_AGE", 180)  # Minuten, danach verschwindet die Meldung
+NEWS_KEYWORDS = _list("NEWS_KEYWORDS")
 
 # --- Betrieb -----------------------------------------------------------
 PORT = _int("PORT", 8080)

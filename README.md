@@ -4,14 +4,17 @@ Wetter- und Uhrzeitanzeige für ein altes iPad Mini, dessen TLS-Zertifikate
 abgelaufen sind. Ein Docker-Container auf einer Cloud-Instanz rendert das
 komplette Display serverseitig zu einem PNG; das iPad lädt nur noch dieses
 Bild per **HTTP** nach. Kein TLS, kein modernes JavaScript, kein App Store.
+Dazu eine Nachrichtenzeile, die meistens leer bleibt – und genau deshalb
+auffällt, wenn doch etwas darin steht.
 
 ![Beispiel](docs/beispiel.png)
 
 ## Wie es funktioniert
 
 ```
-Open-Meteo (HTTPS)  ──►  Container  ──►  SVG  ──►  CairoSVG  ──►  PNG 2048×1536
-                                                                        │
+Open-Meteo  (HTTPS) ─┐
+                     ├►  Container  ──►  SVG  ──►  CairoSVG  ──►  PNG 2048×1536
+Tagesschau  (HTTPS) ─┘                                                  │
                                                iPad Mini  ◄── HTTP ─────┘
                                             (14 KB HTML + 1 Bild/Minute)
 ```
@@ -25,6 +28,9 @@ Open-Meteo (HTTPS)  ──►  Container  ──►  SVG  ──►  CairoSVG  �
   es erst nach `onload` aus, dadurch flackert nichts. Der Reload ist auf den
   Minutenwechsel synchronisiert; ein Watchdog-Intervall fängt hängende Timer
   nach Standby oder Netzwerkverlust ab.
+* **Nachrichten**: eine schmale Zeile über der Fußzeile, gespeist aus der
+  [Tagesschau-API](https://www.tagesschau.de/api2u/homepage) – ebenfalls ohne
+  API-Key. Sie bleibt leer, solange nichts anliegt (siehe unten).
 * **Theme**: `auto` schaltet nach Sonnenauf-/untergang zwischen hell und dunkel
   (`is_day` aus der API).
 * **Ausfallsicher**: Ist Open-Meteo nicht erreichbar, bleibt der letzte gute
@@ -128,6 +134,39 @@ az webapp config access-restriction add -g rg-ipad-wetterstation   -n ipad-wette
 Ein roter Punkt oben rechts erscheint, wenn drei Ladeversuche hintereinander
 fehlschlagen – dann ist die Instanz oder das WLAN weg, nicht die Anzeige kaputt.
 
+## Die Nachrichtenzeile
+
+Der Platz über der Fußzeile ist fest reserviert, gezeichnet wird aber nur,
+wenn es etwas zu berichten gibt. Dadurch springt nie etwas im Layout.
+
+```
+● EILMELDUNG  Schwesig will Heil als Co-Vorsitzenden vorschlagen     13:20
+Essen · Stand 14:59 Uhr · Daten: Open-Meteo
+```
+
+Eine Meldung erscheint unter genau zwei Bedingungen:
+
+* **Eilmeldung** – roter Punkt. Die Tagesschau setzt dafür `breakingNews`,
+  nimmt das Flag nach kurzer Zeit aber wieder zurück und lässt nur den Tag
+  `Eilmeldung` am Artikel stehen. Ausgewertet wird deshalb **beides** – sonst
+  bliebe die Zeile praktisch immer leer.
+* **Stichworttreffer** – blauer Punkt. `NEWS_KEYWORDS` ist eine kommagetrennte
+  Liste, gesucht wird in Titel, Dachzeile, Ressort und Tags. Als Kicker dient
+  dann die Dachzeile der Meldung.
+
+Eilmeldungen schlagen Stichworttreffer; bei mehreren Kandidaten gewinnt die
+neueste. Alles ist auf `NEWS_MAX_AGE` Minuten befristet, damit nichts
+tagelang stehenbleibt. Zu lange Schlagzeilen werden mit `…` gekürzt – die
+Breite wird mit derselben Cairo-Messung bestimmt wie im übrigen Layout.
+
+Ist die Tagesschau nicht erreichbar, bleibt die Zeile einfach leer; das Wetter
+läuft unverändert weiter. Mit `NEWS_ENABLED=false` entfällt der Netzaufruf
+ganz.
+
+> Die Antwort der API ist rund 560 KB groß. Bei `NEWS_TTL=300` sind das etwa
+> 160 MB eingehender Verkehr pro Tag – bei den meisten Anbietern kostenlos,
+> aber ein Grund, das Intervall nicht unnötig klein zu wählen.
+
 ## Konfiguration
 
 Alles über `.env`:
@@ -145,6 +184,10 @@ Alles über `.env`:
 | `REFRESH_SECONDS` | `120` | Watchdog-Reload im Browser (min. 30) |
 | `HOURLY_SLOTS` | `8` | Kacheln in „Nächste Stunden" |
 | `DAILY_SLOTS` | `4` | Kacheln in „Nächste Tage" |
+| `NEWS_ENABLED` | `true` | Nachrichtenzeile überhaupt anzeigen |
+| `NEWS_KEYWORDS` | leer | Stichwörter, kommagetrennt, die eine Meldung hochstufen |
+| `NEWS_TTL` | `300` | Sekunden zwischen Tagesschau-Abfragen |
+| `NEWS_MAX_AGE` | `180` | Minuten, danach verschwindet eine Meldung wieder |
 | `PORT` | `8080` | Port im Container |
 | `ACCESS_TOKEN` | leer | wenn gesetzt: `?k=<token>` ist Pflicht |
 
@@ -168,10 +211,14 @@ Das ist der Zweck der Übung, aber die Konsequenzen sollte man kennen:
   (gefälschte Uhrzeit, gefälschtes Wetter). Mehr Schaden ist nicht möglich –
   der Container verarbeitet ausschließlich öffentliche Wetterdaten, es gibt
   keine Anmeldung, keine Cookies, keine Eingabefelder.
+* Die Schlagzeilen kommen über HTTPS von der Tagesschau herein, verlassen den
+  Container aber als Pixel über HTTP. Wer im Netzpfad sitzt, kann also auch
+  eine gefälschte Schlagzeile einblenden – dieselbe Klasse von Manipulation
+  wie bei der Uhrzeit.
 * `ACCESS_TOKEN` steht im Klartext in jeder Anfrage. Es hält Scanner fern,
   ersetzt aber keine Firewall-Regel.
 * Der Container läuft als unprivilegierter Benutzer, mit `read_only`-Dateisystem,
-  ohne Capabilities und ohne `no-new-privileges`.
+  ohne Capabilities und mit `no-new-privileges`.
 
 Niemals Geheimnisse in diese Anzeige packen.
 
@@ -202,6 +249,7 @@ app/
   main.py                 Flask-Routen, Minuten-Cache, Token-Prüfung
   config.py               alle Umgebungsvariablen und die beiden Farbpaletten
   weather.py              Open-Meteo-Client, WMO-Codes, deutsche Texte
+  news.py                 Tagesschau-Client, Eilmeldungs- und Stichwortfilter
   render.py               Layout-Geometrie, SVG-Aufbau, Rasterung
   icons.py                Wetter-Icons als SVG-Primitive
   templates/
